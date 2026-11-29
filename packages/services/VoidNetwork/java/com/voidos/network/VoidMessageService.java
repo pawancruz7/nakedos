@@ -28,6 +28,7 @@ public class VoidMessageService extends Service {
 
     private VoidIdentityManager mIdentityManager;
     private VoidCryptoEngine mCryptoEngine;
+    private VoidNetworkManager mNetworkManager;
 
     public class LocalBinder extends Binder {
         public VoidMessageService getService() {
@@ -40,6 +41,7 @@ public class VoidMessageService extends Service {
         super.onCreate();
         mIdentityManager = new VoidIdentityManager();
         mCryptoEngine = new VoidCryptoEngine();
+        mNetworkManager = new VoidNetworkManager(this, this::handleIncomingFrameFromTransport);
         Log.i(TAG, "VoidMessageService started for node: " + mIdentityManager.getNodeId());
     }
 
@@ -60,6 +62,15 @@ public class VoidMessageService extends Service {
         if (peerNodeId != null && peerPublicKeyBase64 != null) {
             mPeerPublicKeys.put(peerNodeId, peerPublicKeyBase64);
         }
+    }
+
+    public boolean sendEncryptedMessage(String targetNodeId, String plainText, String localPrivateKeyBase64) {
+        String packet = buildEncryptedPacket(targetNodeId, plainText, localPrivateKeyBase64);
+        if (packet == null || mNetworkManager == null) {
+            return false;
+        }
+        mNetworkManager.broadcastPacket(packet);
+        return true;
     }
 
     public String buildEncryptedPacket(String targetNodeId, String plainText, String localPrivateKeyBase64) {
@@ -104,6 +115,10 @@ public class VoidMessageService extends Service {
             Log.e(TAG, "Packet serialization failed", e);
             return null;
         }
+    }
+
+    private void handleIncomingFrameFromTransport(String rawFrame) {
+        handleIncomingFrame(rawFrame, null);
     }
 
     public void handleIncomingFrame(String rawFrame, String localPrivateKeyBase64) {
@@ -151,7 +166,9 @@ public class VoidMessageService extends Service {
     }
 
     private void relayPacket(String rawFrame) {
-        Log.d(TAG, "Relaying encrypted frame to mesh peers.");
+        if (mNetworkManager != null) {
+            mNetworkManager.broadcastPacket(rawFrame);
+        }
     }
 
     private void dispatchMessageToSystemUi(String senderId, String plainText) {
@@ -164,6 +181,9 @@ public class VoidMessageService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        if (mNetworkManager != null) {
+            mNetworkManager.shutdown();
+        }
         mWorkerExecutor.shutdownNow();
     }
 }
