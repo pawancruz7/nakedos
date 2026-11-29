@@ -123,8 +123,13 @@ public class MainActivity extends Activity {
             return;
         }
         if (mBound && mMessageService != null) {
-            appendInboxLine("[Out -> " + targetId + "]: " + msg);
-            mMessageInput.setText("");
+            boolean sent = mMessageService.sendEncryptedMessage(targetId, msg, null);
+            if (sent) {
+                appendInboxLine("[Out -> " + targetId + "]: " + msg);
+                mMessageInput.setText("");
+            } else {
+                appendInboxLine("[Err -> " + targetId + "]: Peer key unavailable");
+            }
         }
     }
 
