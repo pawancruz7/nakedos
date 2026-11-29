@@ -1,0 +1,9 @@
+type void_daemon, domain;
+type void_daemon_exec, exec_type, file_type, system_file_type;
+
+type voidos_data_file, file_type, data_file_type;
+type voidos_key_file, file_type, data_file_type;
+
+init_daemon_domain(void_daemon)
+
+allow void_daemon system_data_file:dir { read open search getattr
