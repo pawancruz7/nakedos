@@ -18,10 +18,14 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.voidos.network.VoidMessageService;
+import com.voidos.network.VoidMessageStore;
+
+import java.util.List;
 
 public class MainActivity extends Activity {
     private VoidMessageService mMessageService;
     private boolean mBound = false;
+    private boolean mHistoryLoaded = false;
 
     private TextView mNodeIdView;
     private TextView mInboxView;
@@ -48,6 +52,7 @@ public class MainActivity extends Activity {
             mMessageService.announceIdentity();
             String localId = mMessageService.getLocalNodeId();
             mNodeIdView.setText("Node ID: " + (localId != null ? localId : "Initializing"));
+            loadPersistedHistory();
         }
 
         @Override
@@ -115,6 +120,17 @@ public class MainActivity extends Activity {
         root.addView(scrollView, scrollParams);
 
         setContentView(root);
+    }
+
+    private void loadPersistedHistory() {
+        if (mHistoryLoaded || mMessageService == null) {
+            return;
+        }
+        mHistoryLoaded = true;
+        List<VoidMessageStore.StoredMessage> history = mMessageService.getPersistedMessages();
+        for (VoidMessageStore.StoredMessage item : history) {
+            appendInboxLine("[" + item.senderId + "]: " + item.body);
+        }
     }
 
     private void handleSendClick() {
