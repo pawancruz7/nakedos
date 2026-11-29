@@ -1,0 +1,2 @@
+/product/bin/void_sanitizer          u:object_r:void_daemon_exec:s0
+/data/system/voidos(/.*)?           u:object_r:voidos_data_file:s0
