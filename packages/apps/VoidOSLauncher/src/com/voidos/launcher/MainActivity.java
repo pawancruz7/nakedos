@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
             VoidMessageService.LocalBinder binder = (VoidMessageService.LocalBinder) service;
             mMessageService = binder.getService();
             mBound = true;
+            mMessageService.announceIdentity();
             String localId = mMessageService.getLocalNodeId();
             mNodeIdView.setText("Node ID: " + (localId != null ? localId : "Initializing"));
         }
@@ -123,7 +124,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (mBound && mMessageService != null) {
-            boolean sent = mMessageService.sendEncryptedMessage(targetId, msg, null);
+            boolean sent = mMessageService.sendEncryptedMessage(targetId, msg);
             if (sent) {
                 appendInboxLine("[Out -> " + targetId + "]: " + msg);
                 mMessageInput.setText("");
