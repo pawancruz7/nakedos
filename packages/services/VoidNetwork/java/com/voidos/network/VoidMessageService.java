@@ -10,6 +10,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,10 +23,12 @@ public class VoidMessageService extends Service {
     public static final String ACTION_MESSAGE_RECEIVED = "com.voidos.network.ACTION_MESSAGE_RECEIVED";
     public static final String EXTRA_SENDER_ID = "sender_id";
     public static final String EXTRA_MESSAGE_BODY = "message_body";
+    private static final int DEFAULT_TTL = 6;
 
     private final IBinder mBinder = new LocalBinder();
     private final ExecutorService mWorkerExecutor = Executors.newSingleThreadExecutor();
     private final Map<String, String> mPeerPublicKeys = new ConcurrentHashMap<>();
+    private final Set<String> mSeenPacketIds = ConcurrentHashMap.newKeySet();
 
     private VoidIdentityManager mIdentityManager;
     private VoidCryptoEngine mCryptoEngine;
@@ -42,6 +46,7 @@ public class VoidMessageService extends Service {
         mIdentityManager = new VoidIdentityManager();
         mCryptoEngine = new VoidCryptoEngine();
         mNetworkManager = new VoidNetworkManager(this, this::handleIncomingFrameFromTransport);
+        announceIdentity();
         Log.i(TAG, "VoidMessageService started for node: " + mIdentityManager.getNodeId());
     }
 
@@ -64,8 +69,46 @@ public class VoidMessageService extends Service {
         }
     }
 
+    public void announceIdentity() {
+        if (mIdentityManager == null || mNetworkManager == null) {
+            return;
+        }
+        String nodeId = mIdentityManager.getNodeId();
+        String pubKey = mIdentityManager.getEncodedPublicKey();
+        if (nodeId == null || pubKey == null) {
+            return;
+        }
+        String sig = mIdentityManager.signPayload(nodeId + ":" + pubKey);
+        if (sig == null) {
+            return;
+        }
+        try {
+            String pktId = UUID.randomUUID().toString();
+            mSeenPacketIds.add(pktId);
+            JSONObject beacon = new JSONObject();
+            beacon.put("v", 1);
+            beacon.put("id", pktId);
+            beacon.put("ttl", DEFAULT_TTL);
+            beacon.put("type", "announce");
+            beacon.put("src", nodeId);
+            beacon.put("pub", pubKey);
+            beacon.put("sig", sig);
+            mNetworkManager.broadcastPacket(beacon.toString());
+        } catch (JSONException e) {
+            Log.e(TAG, "Identity beacon build failed", e);
+        }
+    }
+
+    public boolean sendEncryptedMessage(String targetNodeId, String plainText) {
+        String privKey = mIdentityManager != null ? mIdentityManager.getEncodedPrivateKey() : null;
+        return sendEncryptedMessage(targetNodeId, plainText, privKey);
+    }
+
     public boolean sendEncryptedMessage(String targetNodeId, String plainText, String localPrivateKeyBase64) {
-        String packet = buildEncryptedPacket(targetNodeId, plainText, localPrivateKeyBase64);
+        String effectivePrivKey = (localPrivateKeyBase64 != null && !localPrivateKeyBase64.isEmpty())
+                ? localPrivateKeyBase64
+                : (mIdentityManager != null ? mIdentityManager.getEncodedPrivateKey() : null);
+        String packet = buildEncryptedPacket(targetNodeId, plainText, effectivePrivKey);
         if (packet == null || mNetworkManager == null) {
             return false;
         }
@@ -74,7 +117,7 @@ public class VoidMessageService extends Service {
     }
 
     public String buildEncryptedPacket(String targetNodeId, String plainText, String localPrivateKeyBase64) {
-        if (targetNodeId == null || plainText == null) {
+        if (targetNodeId == null || plainText == null || localPrivateKeyBase64 == null) {
             return null;
         }
         String peerPubKey = mPeerPublicKeys.get(targetNodeId);
@@ -103,8 +146,13 @@ public class VoidMessageService extends Service {
         }
 
         try {
+            String pktId = UUID.randomUUID().toString();
+            mSeenPacketIds.add(pktId);
             JSONObject packet = new JSONObject();
             packet.put("v", 1);
+            packet.put("id", pktId);
+            packet.put("ttl", DEFAULT_TTL);
+            packet.put("type", "msg");
             packet.put("src", mIdentityManager.getNodeId());
             packet.put("dst", targetNodeId);
             packet.put("pub", mIdentityManager.getEncodedPublicKey());
@@ -118,7 +166,8 @@ public class VoidMessageService extends Service {
     }
 
     private void handleIncomingFrameFromTransport(String rawFrame) {
-        handleIncomingFrame(rawFrame, null);
+        String privKey = mIdentityManager != null ? mIdentityManager.getEncodedPrivateKey() : null;
+        handleIncomingFrame(rawFrame, privKey);
     }
 
     public void handleIncomingFrame(String rawFrame, String localPrivateKeyBase64) {
@@ -128,13 +177,38 @@ public class VoidMessageService extends Service {
         mWorkerExecutor.execute(() -> {
             try {
                 JSONObject packet = new JSONObject(rawFrame);
+                String pktId = packet.optString("id", null);
+                int ttl = packet.optInt("ttl", 0);
+                if (pktId != null && !mSeenPacketIds.add(pktId)) {
+                    return;
+                }
+                if (ttl <= 0) {
+                    return;
+                }
+
+                String type = packet.optString("type", "msg");
                 String senderId = packet.optString("src", null);
-                String targetId = packet.optString("dst", null);
                 String senderPubKey = packet.optString("pub", null);
-                String cipherPayload = packet.optString("payload", null);
                 String signature = packet.optString("sig", null);
 
-                if (senderId == null || targetId == null || senderPubKey == null || cipherPayload == null || signature == null) {
+                if (senderId == null || senderPubKey == null || signature == null) {
+                    return;
+                }
+                if (senderId.equals(mIdentityManager.getNodeId())) {
+                    return;
+                }
+
+                if ("announce".equals(type)) {
+                    if (mIdentityManager.verifyPayload(senderId + ":" + senderPubKey, signature, senderPubKey)) {
+                        registerPeerPublicKey(senderId, senderPubKey);
+                        relayPacket(packet, ttl - 1);
+                    }
+                    return;
+                }
+
+                String targetId = packet.optString("dst", null);
+                String cipherPayload = packet.optString("payload", null);
+                if (targetId == null || cipherPayload == null) {
                     return;
                 }
 
@@ -146,12 +220,15 @@ public class VoidMessageService extends Service {
                 mPeerPublicKeys.putIfAbsent(senderId, senderPubKey);
 
                 if (!targetId.equals(mIdentityManager.getNodeId())) {
-                    relayPacket(rawFrame);
+                    relayPacket(packet, ttl - 1);
                     return;
                 }
 
+                String effectivePrivKey = (localPrivateKeyBase64 != null && !localPrivateKeyBase64.isEmpty())
+                        ? localPrivateKeyBase64
+                        : mIdentityManager.getEncodedPrivateKey();
                 SecretKey sessionKey = mCryptoEngine.deriveSharedKey(
-                        localPrivateKeyBase64,
+                        effectivePrivKey,
                         senderPubKey,
                         senderId + ":" + targetId
                 );
@@ -165,9 +242,15 @@ public class VoidMessageService extends Service {
         });
     }
 
-    private void relayPacket(String rawFrame) {
-        if (mNetworkManager != null) {
-            mNetworkManager.broadcastPacket(rawFrame);
+    private void relayPacket(JSONObject packet, int nextTtl) {
+        if (nextTtl <= 0 || mNetworkManager == null) {
+            return;
+        }
+        try {
+            packet.put("ttl", nextTtl);
+            mNetworkManager.broadcastPacket(packet.toString());
+        } catch (JSONException e) {
+            Log.e(TAG, "Relay packet update failed", e);
         }
     }
 
