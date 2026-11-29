@@ -1,0 +1,12 @@
+cc_binary {
+    name: "void_sanitizer",
+    srcs: ["void_sanitizer.cpp"],
+    init_rc: ["void_sanitizer.rc"],
+    cpp_std: "c++17",
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    product_specific: true,
+}
