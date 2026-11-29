@@ -1,22 +1,19 @@
 android_app {
     name: "VoidOSLauncher",
-
-    srcs: [
-        "src/**/*.java",
-    ],
-
-    resource_dirs: [
-        "res",
-    ],
-
+    srcs: ["src/**/*.java"],
     manifest: "AndroidManifest.xml",
-
+    static_libs: [
+        "VoidNetwork",
+    ],
     platform_apis: true,
     certificate: "platform",
     privileged: true,
-
+    overrides: [
+        "Launcher2",
+        "Launcher3",
+        "Launcher3QuickStep",
+    ],
     optimize: {
-        enabled: true,
-        proguard_flags_files: ["proguard.flags"],
+        enabled: false,
     },
 }
