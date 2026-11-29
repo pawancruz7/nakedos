@@ -1,0 +1,6 @@
+prebuilt_etc {
+    name: "voidos_dirs.rc",
+    src: "voidos_dirs.rc",
+    sub_dir: "init",
+    product_specific: true,
+}
