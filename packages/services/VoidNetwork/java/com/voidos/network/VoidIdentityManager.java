@@ -127,6 +127,13 @@ public class VoidIdentityManager {
         return Base64.encodeToString(mNodeKeyPair.getPublic().getEncoded(), Base64.NO_WRAP);
     }
 
+    public String getEncodedPrivateKey() {
+        if (mNodeKeyPair == null) {
+            return null;
+        }
+        return Base64.encodeToString(mNodeKeyPair.getPrivate().getEncoded(), Base64.NO_WRAP);
+    }
+
     public String signPayload(String payload) {
         if (mNodeKeyPair == null || payload == null) {
             return null;
