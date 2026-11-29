@@ -1,0 +1,3 @@
+on post-fs-data
+    mkdir /data/system/voidos 0700 system system
+    mkdir /data/system/voidos/keys 0700 system system
