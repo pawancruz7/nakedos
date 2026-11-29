@@ -1,14 +1,9 @@
-java_library {
-    name: "VoidNetworkService",
-
-    srcs: [
-        "java/**/*.java",
-    ],
-
-    libs: [
-        "services.core",
-        "framework",
-    ],
-
-    sdk_version: "current",
+android_library {
+    name: "VoidNetwork",
+    srcs: ["java/**/*.java"],
+    manifest: "AndroidManifest.xml",
+    platform_apis: true,
+    optimize: {
+        enabled: false,
+    },
 }
