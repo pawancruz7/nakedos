@@ -1,8 +1,6 @@
 package com.voidos.network;
 
 import android.content.Context;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 
 import java.io.IOException;
@@ -11,18 +9,25 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 public class VoidNetworkManager {
     private static final String TAG = "VoidNetworkManager";
     private static final int MESH_PORT = 18050;
-    
+
     private final Context mContext;
+    private final Consumer<String> mFrameListener;
     private final ExecutorService mExecutor;
     private DatagramSocket mMeshSocket;
     private volatile boolean mIsRunning;
 
     public VoidNetworkManager(Context context) {
+        this(context, null);
+    }
+
+    public VoidNetworkManager(Context context, Consumer<String> frameListener) {
         mContext = context;
+        mFrameListener = frameListener;
         mExecutor = Executors.newCachedThreadPool();
         startMeshNode();
     }
@@ -38,8 +43,8 @@ public class VoidNetworkManager {
     private void listenForPackets() {
         try {
             mMeshSocket = new DatagramSocket(MESH_PORT);
-            byte[] buffer = new byte[1024];
-            
+            byte[] buffer = new byte[4096];
+
             while (mIsRunning) {
                 DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
                 mMeshSocket.receive(packet);
@@ -71,7 +76,11 @@ public class VoidNetworkManager {
 
     private void processIncomingPacket(DatagramPacket packet) {
         String payload = new String(packet.getData(), 0, packet.getLength());
-        Log.i(TAG, "Received mesh payload: " + payload);
+        if (mFrameListener != null) {
+            mFrameListener.accept(payload);
+        } else {
+            Log.i(TAG, "Received mesh payload: " + payload);
+        }
     }
 
     public void shutdown() {
