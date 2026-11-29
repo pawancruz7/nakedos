@@ -1,6 +1,7 @@
 PRODUCT_PACKAGES += \
     VoidNetwork \
     VoidOSLauncher \
+    void_sanitizer \
     privapp-permissions-voidos.xml
 
 PRODUCT_COPY_FILES += \
