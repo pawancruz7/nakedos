@@ -9,6 +9,8 @@ import android.util.Log;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -33,6 +35,7 @@ public class VoidMessageService extends Service {
     private VoidIdentityManager mIdentityManager;
     private VoidCryptoEngine mCryptoEngine;
     private VoidNetworkManager mNetworkManager;
+    private VoidMessageStore mMessageStore;
 
     public class LocalBinder extends Binder {
         public VoidMessageService getService() {
@@ -45,6 +48,10 @@ public class VoidMessageService extends Service {
         super.onCreate();
         mIdentityManager = new VoidIdentityManager();
         mCryptoEngine = new VoidCryptoEngine();
+        mMessageStore = new VoidMessageStore(
+                mIdentityManager.getNodeId(),
+                mIdentityManager.getEncodedPrivateKey()
+        );
         mNetworkManager = new VoidNetworkManager(this, this::handleIncomingFrameFromTransport);
         announceIdentity();
         Log.i(TAG, "VoidMessageService started for node: " + mIdentityManager.getNodeId());
@@ -61,6 +68,13 @@ public class VoidMessageService extends Service {
 
     public String getLocalPublicKey() {
         return mIdentityManager != null ? mIdentityManager.getEncodedPublicKey() : null;
+    }
+
+    public List<VoidMessageStore.StoredMessage> getPersistedMessages() {
+        if (mMessageStore == null) {
+            return Collections.emptyList();
+        }
+        return mMessageStore.loadMessages();
     }
 
     public void registerPeerPublicKey(String peerNodeId, String peerPublicKeyBase64) {
@@ -234,6 +248,9 @@ public class VoidMessageService extends Service {
                 );
                 String plainText = mCryptoEngine.decryptMessage(cipherPayload, sessionKey);
                 if (plainText != null) {
+                    if (mMessageStore != null) {
+                        mMessageStore.saveMessage(senderId, plainText);
+                    }
                     dispatchMessageToSystemUi(senderId, plainText);
                 }
             } catch (Exception e) {
